@@ -21,6 +21,7 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: astral-sh/setup-uv@v10.2.0
     - uses: oven-sh/setup-bun@v2.2.0
       with:
         bun-version-file: source/package.json

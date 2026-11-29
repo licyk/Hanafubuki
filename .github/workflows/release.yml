@@ -237,3 +237,88 @@ jobs:
           --commit "${{ needs.resolve.outputs.source_sha }}"
           --published-at "${{ needs.resolve.outputs.published_at }}"
           --bundles ../release-bundles
+
+
+  sdk-pack:
+    name: Build SDK distributions
+    needs: resolve
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/checkout-source
+        with:
+          source_repository: ${{ secrets.HANAFUBUKI_SOURCE_REPOSITORY }}
+          source_sha: ${{ needs.resolve.outputs.source_sha }}
+          deploy_private_key: ${{ secrets.GIT_ED25519_PRIVATE_KEY }}
+          git_username: ${{ github.repository_owner }}
+          git_email: ${{ github.repository_owner }}@user.github.com
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version-file: source/package.json
+      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Pack SDKs at the resolved desktop version
+        working-directory: source
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: bun run sdk:pack "$VERSION"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sdk-${{ needs.resolve.outputs.source_sha }}
+          path: source/sdk/dist/${{ needs.resolve.outputs.version }}/
+          if-no-files-found: error
+
+  publish-pypi:
+    name: Publish pypi SDK
+    needs: [resolve, sdk-pack, publish]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: sdk-${{ needs.resolve.outputs.source_sha }}
+          path: sdk-artifacts
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install twine
+      - name: Publish wheel and source distribution
+        shell: bash
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.TWINE_PASSWORD }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          files="$(python .github/scripts/pending-sdk-files.py pypi "$VERSION" sdk-artifacts)"
+          if [[ -n "$files" ]]; then
+            mapfile -t pending <<< "$files"
+            python -m twine upload --non-interactive "${pending[@]}"
+          fi
+
+  publish-npm:
+    name: Publish npm SDK
+    needs: [resolve, sdk-pack, publish]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: sdk-${{ needs.resolve.outputs.source_sha }}
+          path: sdk-artifacts
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Publish frame declarations with trusted publishing
+        shell: bash
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          tarball="$(python3 .github/scripts/pending-sdk-files.py npm "$VERSION" sdk-artifacts)"
+          if [[ -n "$tarball" ]]; then
+            npm publish "$tarball" --access public
+          fi

@@ -121,3 +121,10 @@ jobs:
       - name: Test repository
         working-directory: source
         run: bun run test
+
+      - name: Build and exercise public SDK distributions
+        if: runner.os == 'Linux'
+        working-directory: source
+        run: |
+          bun run sdk:pack
+          bun run sdk:test

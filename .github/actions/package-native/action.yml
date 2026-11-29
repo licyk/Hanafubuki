@@ -54,6 +54,7 @@ runs:
     - uses: actions/setup-python@v7.0.0
       with:
         python-version: "3.12"
+    - uses: astral-sh/setup-uv@v10.2.0
     - uses: oven-sh/setup-bun@v2.2.0
       with:
         bun-version-file: source/package.json
