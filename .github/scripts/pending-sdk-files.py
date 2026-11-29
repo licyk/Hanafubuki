@@ -28,9 +28,10 @@ def main():
     args = parser.parse_args()
     version = args.version
     if args.registry == "pypi":
-        data = metadata(f"https://pypi.org/pypi/hanafubuki-extension/{version}/json")
+        data = metadata("https://pypi.org/pypi/hanafubuki-extension/json")
         known = {
-            file["filename"]: file["digests"]["sha256"] for file in data.get("urls", [])
+            file["filename"]: file["digests"]["sha256"]
+            for file in data.get("releases", {}).get(version, [])
         }
         prefix = f"hanafubuki_extension-{version}"
         names = [prefix + "-py3-none-any.whl", prefix + ".tar.gz"]
