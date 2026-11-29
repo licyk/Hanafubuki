@@ -353,5 +353,5 @@ jobs:
           set -euo pipefail
           tarball="$(python3 .github/scripts/pending-sdk-files.py npm "$VERSION" sdk-artifacts)"
           if [[ -n "$tarball" ]]; then
-            npm publish "./$tarball" --access public
+            npm publish "./$tarball" --access public --loglevel=verbose
           fi
