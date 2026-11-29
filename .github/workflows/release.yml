@@ -8,7 +8,13 @@ on:
         required: false
         type: string
 
+      sdk_from_run:
+        description: Optional completed release run whose desktop publication succeeded. Reuse its SDK artifacts.
+        required: false
+        type: string
+
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -107,7 +113,22 @@ jobs:
             --commit "$SOURCE_SHA" \
             --published-at "$published_at" \
             --github-output "$GITHUB_OUTPUT"
+      - name: Verify earlier desktop publication before resuming SDK uploads
+        if: inputs.sdk_from_run != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.sdk_from_run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          gh api "$run" | jq -e --arg branch "$GITHUB_REF_NAME" '
+            .path == ".github/workflows/release.yml" and .head_branch == $branch
+            and .event == "workflow_dispatch" and .status == "completed"' > /dev/null
+          gh api --paginate "$run/jobs" --jq '.jobs[] | select(.name == "Publish release") | .conclusion' | grep -qx success
   compile:
+    if: inputs.sdk_from_run == ''
     name: Compile ${{ matrix.targetTriple }}
     needs: resolve
     strategy:
@@ -240,6 +261,7 @@ jobs:
 
 
   sdk-pack:
+    if: inputs.sdk_from_run == ''
     name: Build SDK distributions
     needs: resolve
     runs-on: ubuntu-22.04
@@ -270,6 +292,9 @@ jobs:
   publish-pypi:
     name: Publish pypi SDK
     needs: [resolve, sdk-pack, publish]
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' &&
+      (inputs.sdk_from_run != '' || (needs.sdk-pack.result == 'success' && needs.publish.result == 'success')) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -277,6 +302,8 @@ jobs:
         with:
           name: sdk-${{ needs.resolve.outputs.source_sha }}
           path: sdk-artifacts
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.sdk_from_run || github.run_id }}
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: "3.12"
@@ -298,8 +325,12 @@ jobs:
   publish-npm:
     name: Publish npm SDK
     needs: [resolve, sdk-pack, publish]
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' &&
+      (inputs.sdk_from_run != '' || (needs.sdk-pack.result == 'success' && needs.publish.result == 'success')) }}
     runs-on: ubuntu-22.04
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -308,6 +339,8 @@ jobs:
         with:
           name: sdk-${{ needs.resolve.outputs.source_sha }}
           path: sdk-artifacts
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.sdk_from_run || github.run_id }}
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
@@ -320,5 +353,5 @@ jobs:
           set -euo pipefail
           tarball="$(python3 .github/scripts/pending-sdk-files.py npm "$VERSION" sdk-artifacts)"
           if [[ -n "$tarball" ]]; then
-            npm publish "$tarball" --access public
+            npm publish "./$tarball" --access public
           fi
