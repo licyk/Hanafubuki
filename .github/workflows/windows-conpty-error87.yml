@@ -12,8 +12,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     env:
-      SOURCE_SHA: 537e5d6bd49bf3b4e73fb431b59fdbfe4ca389a5
-      EXPECT_WITH_UNNAMED_VALUE: error87
+      SOURCE_SHA: 303f5465220d76d9ea7a1c050997916562e7d422
+      EXPECT_WITH_UNNAMED_VALUE: pass
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/checkout-source
@@ -57,3 +57,6 @@ jobs:
             $key.Dispose()
           }
           Probe 'Restored control' 'pass'
+      - name: Run the process and terminal regression suites
+        working-directory: source
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p hanafubuki-process -p hanafubuki-terminal
