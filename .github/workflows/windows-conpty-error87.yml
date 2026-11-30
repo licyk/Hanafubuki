@@ -27,6 +27,7 @@ jobs:
         working-directory: source
         shell: pwsh
         run: |
+          Get-Content ../.github/experiments/windows-conpty-registry.rs -Raw | Add-Content src-tauri/crates/hanafubuki-process/src/executor/manager/tests.rs
           $messages = cargo test --locked --manifest-path src-tauri/Cargo.toml -p hanafubuki-process --lib --no-run --message-format=json
           if ($LASTEXITCODE -ne 0) { throw "cargo test compilation failed" }
           $binary = $messages | ConvertFrom-Json | Where-Object { $_.executable -and $_.profile.test -and $_.target.name -eq 'hanafubuki_process' } | Select-Object -ExpandProperty executable
@@ -36,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           function Probe($label, $expected) {
-            $output = & $env:TEST_BINARY --exact executor::tests::native_environment_reaches_pipe_and_pty_without_assignment_argv --nocapture 2>&1 | Out-String
+            $output = & $env:TEST_BINARY --exact executor::manager::tests::windows_conpty_registry_probe --nocapture 2>&1 | Out-String
             $status = $LASTEXITCODE
             if ($expected -eq 'error87') {
               if ($status -eq 0 -or $output -notmatch 'CreateProcessW.*os error 87') { throw "$label did not reproduce error 87. $output" }
