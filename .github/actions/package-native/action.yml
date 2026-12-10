@@ -62,6 +62,7 @@ runs:
       with:
         rust-src-dir: source
         target: ${{ inputs.target_triple }}
+        cache: false
     - name: Install Linux bundling prerequisites
       if: inputs.platform == 'linux'
       shell: bash
@@ -82,16 +83,11 @@ runs:
     - uses: actions/download-artifact@v8.0.2
       with:
         name: hanafubuki-compiled-${{ inputs.version }}-${{ inputs.target_triple }}
-        path: source/src-tauri/target/${{ inputs.target_triple }}/release
-    - name: Restore executable permission
-      if: inputs.platform != 'windows'
+        path: source/src-tauri
+    - name: Restore executable and prepared assets
       shell: bash
-      working-directory: source
-      run: chmod +x "src-tauri/target/${{ inputs.target_triple }}/release/${{ inputs.binary }}"
-    - name: Prepare bundled assets
-      shell: bash
-      working-directory: source
-      run: bun run prepare:assets
+      working-directory: source/src-tauri
+      run: tar -xf packaging-inputs.tar
     - name: Detect Windows platform signing credentials
       id: windows_platform_signing
       if: inputs.platform == 'windows'
