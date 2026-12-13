@@ -2,7 +2,7 @@
 
 # Hanafubuki
 
-![home](.github/home.jpg)
+[![home](.github/home.jpg)](https://hanafubuki.netlify.app)
 _🌸随风而起，万象由生_
 
 [![Hanafubuki development](https://github.com/licyk/Hanafubuki/actions/workflows/development.yml/badge.svg)](https://github.com/licyk/Hanafubuki/actions/workflows/development.yml)
