@@ -355,3 +355,14 @@ jobs:
           if [[ -n "$tarball" ]]; then
             npm publish "./$tarball" --access public --loglevel=verbose
           fi
+
+  github-release:
+    name: Publish GitHub Release
+    needs: [resolve, publish, publish-pypi, publish-npm]
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' && needs.publish.result == 'success' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      version: ${{ needs.resolve.outputs.version }}

@@ -1,0 +1,113 @@
+name: Hanafubuki GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号（如 v0.4.63 或 0.4.63）；不填写时使用 versions.json 中的最新版本
+        required: false
+        type: string
+
+  push:
+    tags:
+      - "v*"
+
+  workflow_call:
+    inputs:
+      version:
+        description: 要发布的版本号（不带或带 v 前缀均可）；为空时使用最新版本
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-release-${{ github.ref_name }}-${{ inputs.version || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build notes, download packages and publish GitHub Release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Resolve target version
+        id: target
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=""
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            version="$REF_NAME"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            version="$INPUT_VERSION"
+          fi
+          if [[ -n "$version" ]]; then
+            # 去掉首尾空白并统一为小写 v 前缀的 vX.Y.Z
+            version="$(printf '%s' "$version" | xargs)"
+            version="${version#V}"
+            version="${version#v}"
+            tag="v${version}"
+          else
+            version="$(python3 .github/scripts/generate-release-notes.py --print-version)"
+            tag="v${version}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "无效的版本号：$version" >&2
+            exit 1
+          fi
+          echo "target_version=$version" >> "$GITHUB_OUTPUT"
+          echo "target_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "目标版本：$tag"
+
+      - name: Generate release notes Markdown
+        shell: bash
+        env:
+          TARGET_VERSION: ${{ steps.target.outputs.target_version }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/generate-release-notes.py "$TARGET_VERSION" -o release-notes.md
+
+      - name: Download release packages (Hugging Face first, ModelScope fallback)
+        shell: bash
+        env:
+          TARGET_VERSION: ${{ steps.target.outputs.target_version }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/download-release-packages.py "$TARGET_VERSION" packages
+
+      - name: Create or update GitHub Release and upload packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.target.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(packages/*)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "没有找到要上传的安装包文件。" >&2
+            exit 1
+          fi
+          if gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TARGET_TAG 已存在，更新说明并覆盖上传安装包。"
+            gh release edit "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TARGET_TAG" --notes-file release-notes.md
+            gh release upload "$TARGET_TAG" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            echo "创建 Release $TARGET_TAG 并上传 ${#files[@]} 个安装包。"
+            gh release create "$TARGET_TAG" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TARGET_TAG" \
+              --notes-file release-notes.md
+          fi
