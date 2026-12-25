@@ -112,7 +112,34 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="只打印解析出的版本号（不带 v 前缀），便于工作流后续步骤使用",
     )
+    parser.add_argument(
+        "--existing-notes",
+        type=Path,
+        help="已有的 Release 说明文件路径：若其中「更新内容」已有实际文字，则保留原有内容",
+    )
     return parser.parse_args()
+
+
+def extract_changelog(existing_text: str) -> str | None:
+    """从旧说明里取出「## 更新内容」到下一个二级标题之间的正文；无实际内容时返回 None。"""
+    lines = existing_text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == "## 更新内容":
+            start = index + 1
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for index in range(start, len(lines)):
+        if lines[index].startswith("## "):
+            end = index
+            break
+    body = "\n".join(lines[start:end]).strip()
+    without_comments = re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL).strip()
+    if not without_comments:
+        return None
+    return body
 
 
 def fetch_json(url: str, timeout: float) -> dict:
@@ -272,14 +299,14 @@ def group_artifacts(artifacts: list[Artifact]) -> list[tuple[str, list[Artifact]
     return groups
 
 
-def render_markdown(version: str, artifacts: list[Artifact]) -> str:
+def render_markdown(version: str, artifacts: list[Artifact], changelog: str | None = None) -> str:
     tag = f"v{version}"
     lines = [
         f"# Hanafubuki {tag}",
         "",
         "## 更新内容",
         "",
-        CHANGELOG_PLACEHOLDER,
+        changelog if changelog else CHANGELOG_PLACEHOLDER,
         "",
         "## 下载安装",
         "",
@@ -316,7 +343,10 @@ def main() -> int:
         artifacts = build_artifacts(version, raw_artifacts)
         if not artifacts:
             raise ValueError(f"版本 {version} 没有可识别的安装包")
-        markdown = render_markdown(version, artifacts)
+        changelog = None
+        if args.existing_notes is not None and args.existing_notes.is_file():
+            changelog = extract_changelog(args.existing_notes.read_text(encoding="utf-8"))
+        markdown = render_markdown(version, artifacts, changelog)
     except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
         print(f"生成 Release 说明失败：{error}", file=sys.stderr)
         return 1

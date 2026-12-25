@@ -73,9 +73,18 @@ jobs:
         shell: bash
         env:
           TARGET_VERSION: ${{ steps.target.outputs.target_version }}
+          TARGET_TAG: ${{ steps.target.outputs.target_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/generate-release-notes.py "$TARGET_VERSION" -o release-notes.md
+          # Release 已存在时先读回旧说明，以便保留已填写的「更新内容」
+          if gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > existing-notes.md
+            echo "检测到已存在的 Release $TARGET_TAG，将保留其已有的更新内容。"
+            python3 .github/scripts/generate-release-notes.py "$TARGET_VERSION" --existing-notes existing-notes.md -o release-notes.md
+          else
+            python3 .github/scripts/generate-release-notes.py "$TARGET_VERSION" -o release-notes.md
+          fi
 
       - name: Download release packages (Hugging Face first, ModelScope fallback)
         shell: bash
