@@ -7,7 +7,13 @@ import json
 import sys
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import urlopen
+
+NPM_PACKAGES = (
+    ("@hanafubuki/extension-sdk", "hanafubuki-extension-sdk"),
+    ("@hanafubuki/create-extension", "hanafubuki-create-extension"),
+)
 
 
 def metadata(url):
@@ -36,11 +42,15 @@ def main():
         prefix = f"hanafubuki_extension-{version}"
         names = [prefix + "-py3-none-any.whl", prefix + ".tar.gz"]
     else:
-        data = metadata(
-            f"https://registry.npmjs.org/@hanafubuki%2Fextension-sdk/{version}"
-        )
-        names = [f"hanafubuki-extension-sdk-{version}.tgz"]
-        known = {names[0]: data["dist"]["integrity"]} if data else {}
+        names = []
+        known = {}
+        for package_name, tarball_prefix in NPM_PACKAGES:
+            filename = f"{tarball_prefix}-{version}.tgz"
+            names.append(filename)
+            encoded = quote(package_name, safe="")
+            data = metadata(f"https://registry.npmjs.org/{encoded}/{version}")
+            if data:
+                known[filename] = data["dist"]["integrity"]
 
     for name in names:
         path = args.directory / name

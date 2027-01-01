@@ -345,15 +345,18 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Publish frame declarations with trusted publishing
+      - name: Publish npm packages with trusted publishing
         shell: bash
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
-          tarball="$(python3 .github/scripts/pending-sdk-files.py npm "$VERSION" sdk-artifacts)"
-          if [[ -n "$tarball" ]]; then
-            npm publish "./$tarball" --access public --loglevel=verbose
+          files="$(python3 .github/scripts/pending-sdk-files.py npm "$VERSION" sdk-artifacts)"
+          if [[ -n "$files" ]]; then
+            mapfile -t pending <<< "$files"
+            for tarball in "${pending[@]}"; do
+              npm publish "./$tarball" --access public --loglevel=verbose
+            done
           fi
 
   github-release:
