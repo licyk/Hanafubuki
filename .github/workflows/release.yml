@@ -278,6 +278,9 @@ jobs:
         with:
           bun-version-file: source/package.json
       - uses: astral-sh/setup-uv@v10.2.0
+      - name: Install locked repository dependencies for SDK release verification
+        working-directory: source
+        run: bun install --frozen-lockfile
       - name: Pack SDKs at the resolved desktop version
         working-directory: source
         env:
