@@ -12,7 +12,7 @@ from urllib.request import urlopen
 
 NPM_PACKAGES = (
     ("@hanafubuki/extension-sdk", "hanafubuki-extension-sdk"),
-    ("@hanafubuki/create-extension", "hanafubuki-create-extension"),
+    ("@hanafubuki/extension-cli", "hanafubuki-extension-cli"),
 )
 
 
