@@ -9,9 +9,14 @@ on:
         type: string
 
       sdk_from_run:
-        description: Optional completed release run whose desktop publication succeeded. Reuse its SDK artifacts.
+        description: Optional completed release run whose desktop publication succeeded. Reuse its SDK artifacts by default.
         required: false
         type: string
+      rebuild_sdk:
+        description: Rebuild missing SDK artifacts from the exact published source instead of repeating desktop publication. Requires sdk_from_run.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -29,6 +34,14 @@ jobs:
       compile_matrix: ${{ steps.release.outputs.compile_matrix }}
       package_matrix: ${{ steps.release.outputs.package_matrix }}
     steps:
+      - name: Require an earlier release run for SDK-only rebuilding
+        if: inputs.rebuild_sdk && inputs.sdk_from_run == ''
+        shell: bash
+        run: |
+          echo "rebuild_sdk requires sdk_from_run." >&2
+          exit 1
+      - uses: actions/checkout@v7.0.1
+        if: inputs.sdk_from_run != ''
       - name: Configure Git
         shell: bash
         env:
@@ -119,6 +132,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.sdk_from_run }}
+          REBUILD_SDK: ${{ inputs.rebuild_sdk }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
@@ -126,7 +142,24 @@ jobs:
           gh api "$run" | jq -e --arg branch "$GITHUB_REF_NAME" '
             .path == ".github/workflows/release.yml" and .head_branch == $branch
             and .event == "workflow_dispatch" and .status == "completed"' > /dev/null
-          gh api --paginate "$run/jobs" --jq '.jobs[] | select(.name == "Publish release") | .conclusion' | grep -qx success
+          publish_job="$(gh api --paginate "$run/jobs" --jq '.jobs[] | select(.name == "Publish release" and .conclusion == "success") | .id')"
+          [[ "$publish_job" =~ ^[0-9]+$ ]]
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$publish_job/logs" > "$log"
+          python3 .github/scripts/verify-sdk-release-receipt.py "$log" "$VERSION" "$SOURCE_SHA"
+          if [[ "$REBUILD_SDK" == "true" ]]; then
+            pack_result="$(gh api --paginate "$run/jobs" --jq '.jobs[] | select(.name == "Build SDK distributions") | .conclusion')"
+            if [[ "$pack_result" != "failure" && "$pack_result" != "cancelled" ]]; then
+              echo "SDK rebuild requires an earlier failed or cancelled SDK pack; reuse successful artifacts instead." >&2
+              exit 1
+            fi
+            artifact_names="$(gh api --paginate "$run/artifacts" --jq '.artifacts[] | .name')"
+            if grep -Fxq "sdk-$SOURCE_SHA" <<< "$artifact_names"; then
+              echo "Earlier SDK artifacts exist; reuse them instead of rebuilding." >&2
+              exit 1
+            fi
+          fi
   compile:
     if: inputs.sdk_from_run == ''
     name: Compile ${{ matrix.targetTriple }}
@@ -261,7 +294,7 @@ jobs:
 
 
   sdk-pack:
-    if: inputs.sdk_from_run == ''
+    if: inputs.sdk_from_run == '' || inputs.rebuild_sdk
     name: Build SDK distributions
     needs: resolve
     runs-on: ubuntu-22.04
@@ -297,7 +330,8 @@ jobs:
     needs: [resolve, sdk-pack, publish]
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' &&
-      (inputs.sdk_from_run != '' || (needs.sdk-pack.result == 'success' && needs.publish.result == 'success')) }}
+      ((inputs.sdk_from_run != '' && !inputs.rebuild_sdk) ||
+      (needs.sdk-pack.result == 'success' && (inputs.sdk_from_run != '' || needs.publish.result == 'success'))) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -306,7 +340,7 @@ jobs:
           name: sdk-${{ needs.resolve.outputs.source_sha }}
           path: sdk-artifacts
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.sdk_from_run || github.run_id }}
+          run-id: ${{ inputs.sdk_from_run != '' && !inputs.rebuild_sdk && inputs.sdk_from_run || github.run_id }}
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: "3.12"
@@ -330,7 +364,8 @@ jobs:
     needs: [resolve, sdk-pack, publish]
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' &&
-      (inputs.sdk_from_run != '' || (needs.sdk-pack.result == 'success' && needs.publish.result == 'success')) }}
+      ((inputs.sdk_from_run != '' && !inputs.rebuild_sdk) ||
+      (needs.sdk-pack.result == 'success' && (inputs.sdk_from_run != '' || needs.publish.result == 'success'))) }}
     runs-on: ubuntu-22.04
     permissions:
       actions: read
@@ -343,7 +378,7 @@ jobs:
           name: sdk-${{ needs.resolve.outputs.source_sha }}
           path: sdk-artifacts
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.sdk_from_run || github.run_id }}
+          run-id: ${{ inputs.sdk_from_run != '' && !inputs.rebuild_sdk && inputs.sdk_from_run || github.run_id }}
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
