@@ -146,7 +146,9 @@ jobs:
           [[ "$publish_job" =~ ^[0-9]+$ ]]
           log="$(mktemp)"
           trap 'rm -f "$log"' EXIT
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$publish_job/logs" > "$log"
+          # Job logs may contain terminal escape sequences. Keep them in a temporary
+          # file, never render them to the terminal; the verifier extracts only JSON.
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$publish_job/logs" > "$log"
           python3 .github/scripts/verify-sdk-release-receipt.py "$log" "$VERSION" "$SOURCE_SHA"
           if [[ "$REBUILD_SDK" == "true" ]]; then
             pack_result="$(gh api --paginate "$run/jobs" --jq '.jobs[] | select(.name == "Build SDK distributions") | .conclusion')"
